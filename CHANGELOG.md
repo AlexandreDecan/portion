@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.7.0-pre2 (not yet released)
+## 2.6.4 (2026-12-10)
 
 ### Fixed
  - `iterate` computes the next value as `value + step` instead of `step + value`, as documented. This matters for values whose addition is not commutative (e.g., strings) or that do not support reflected addition (no `__radd__`).
