@@ -1,7 +1,10 @@
 # Changelog
 
-
 ## 2.7.0-pre2 (not yet released)
+
+### Fixed
+ - `iterate` computes the next value as `value + step` instead of `step + value`, as documented. This matters for values whose addition is not commutative (e.g., strings) or that do not support reflected addition (no `__radd__`).
+ - `iterate` no longer calls `base` on the bounds of an empty interval and returns an empty iterator instead of raising a `TypeError`.
 
 
 
@@ -23,7 +26,6 @@
  - Improve performance of `Interval.__contains__` for values.
  - Improve performance of `Interval.overlaps`, `__and__`, and `__contains__` for large, complex intervals when applied to small subintervals (see [#107](https://github.com/AlexandreDecan/portion/pull/107), Henry Tung).
  - Improve performance of `IntervalDict.update` and `IntervalDict` constructor for hashable values (see [#108](https://github.com/AlexandreDecan/portion/issues/108)).
-
 
 
 

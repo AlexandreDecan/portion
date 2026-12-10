@@ -1,6 +1,3 @@
-import operator
-from functools import partial
-
 from .const import Bound, inf
 from .interval import Interval
 
@@ -122,7 +119,14 @@ def iterate(interval, step, *, base=None, reverse=False):
         def include(v, i):
             return v > i.lower or (i.left is Bound.CLOSED and v >= i.lower)
 
-    step = step if callable(step) else partial(operator.add, step)
+    if not callable(step):
+        increment = step
+
+        def step(value):
+            return value + increment
+
+    if interval.empty:
+        return
 
     value = base(interval.lower if not reverse else interval.upper)
     if (value == -inf and not reverse) or (value == inf and reverse):
