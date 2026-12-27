@@ -123,21 +123,47 @@ def iterate(interval, step, *, base=None, reverse=False):
         def include(v, i):
             return v > i.lower or (i.left is Bound.CLOSED and v >= i.lower)
 
+# A numeric step can be validated once, up front, so the common case
+    # pays nothing per iteration. Other steps (callables, timedeltas,
+    # strings, ...) are checked on each advance instead.
+    numeric_step = False
     if not callable(step):
         increment = step
+        try:
+            wrong_sign = increment <= 0 if not reverse else increment >= 0
+        except TypeError:
+            wrong_sign = False
+        else:
+            numeric_step = True
+            if wrong_sign:
+                raise ValueError(
+                    "The step must be strictly "
+                    f"{'negative' if reverse else 'positive'}, got {increment!r}."
+                )
 
-        def step(value):
+    if numeric_step:
+
+        def advance(value):
             return value + increment
 
-    def advance(value):
-        next_value = step(value)
-        if (not reverse and next_value <= value) or (reverse and next_value >= value):
-            raise ValueError(
-                "The step must produce strictly "
-                f"{'decreasing' if reverse else 'increasing'} values, "
-                f"got {value!r} followed by {next_value!r}."
-            )
-        return next_value
+    else:
+        if not callable(step):
+            increment = step
+
+            def step(value):
+                return value + increment
+
+        def advance(value):
+            next_value = step(value)
+            if (not reverse and next_value <= value) or (
+                reverse and next_value >= value
+            ):
+                raise ValueError(
+                    "The step must produce strictly "
+                    f"{'decreasing' if reverse else 'increasing'} values, "
+                    f"got {value!r} followed by {next_value!r}."
+                )
+            return next_value
 
     if interval.empty:
         return
