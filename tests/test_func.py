@@ -70,6 +70,28 @@ class TestIterate:
             P.iterate(P.closed(0, 2) | P.closed(4, 5), step=-1, reverse=True)
         ) == [5, 4, 2, 1, 0]
 
+    def test_with_non_progressing_step(self):
+        # A step that does not move the iteration forward (or backward,
+        # when reversed) would otherwise loop forever, yielding the same
+        # value repeatedly or values outside the interval.
+        with pytest.raises(ValueError):
+            list(P.iterate(P.closed(0, 2), step=0))
+
+        with pytest.raises(ValueError):
+            list(P.iterate(P.closed(0, 2), step=-1))
+
+        with pytest.raises(ValueError):
+            list(P.iterate(P.closed(0, 2), step=lambda x: x))
+
+        with pytest.raises(ValueError):
+            list(P.iterate(P.open(0, 2), step=0))
+
+        with pytest.raises(ValueError):
+            list(P.iterate(P.closed(0, 2), step=1, reverse=True))
+
+        with pytest.raises(ValueError):
+            list(P.iterate(P.closed(0, 2), step=0, reverse=True))
+
     def test_reversed_iteration_with_open_intervals(self):
         with pytest.raises(ValueError):
             list(P.iterate(P.closedopen(0, P.inf), step=-1, reverse=True))
