@@ -142,6 +142,7 @@ def iterate(interval, step, *, base=None, reverse=False):
                 )
 
     if numeric_step:
+
         def advance(value):
             return value + increment
 
