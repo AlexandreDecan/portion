@@ -1,6 +1,9 @@
+from bisect import bisect_left
 from collections.abc import Mapping, MutableMapping
+from itertools import islice
+from operator import attrgetter
 
-from sortedcontainers import SortedDict
+from sortedcontainers import SortedDict, SortedList
 
 from .const import Bound
 from .interval import Interval
@@ -8,7 +11,12 @@ from .interval import Interval
 
 def _sortkey(i):
     # Sort by lower bound, closed first
+    if type(i) is Interval:
+        return (i.lower, i.left is Bound.OPEN)
     return (i[0].lower, i[0].left is Bound.OPEN)
+
+
+_upper = attrgetter("upper")
 
 
 class IntervalDict(MutableMapping):
@@ -49,6 +57,7 @@ class IntervalDict(MutableMapping):
         :param mapping_or_iterable: optional mapping or iterable.
         """
         self._storage = SortedDict(_sortkey)  # Mapping from intervals to values
+        self._storage._portion_bounds = None
 
         if mapping_or_iterable is not None:
             self.update(mapping_or_iterable)
@@ -75,6 +84,7 @@ class IntervalDict(MutableMapping):
         Remove all items from the IntervalDict.
         """
         self._storage.clear()
+        self._storage._portion_bounds = None
 
     def copy(self):
         """
@@ -184,7 +194,11 @@ class IntervalDict(MutableMapping):
 
         :return: a (key, value) pair.
         """
-        return self._storage.popitem()
+        if not self._storage:
+            return self._storage.popitem()
+        key, value = self._storage.peekitem()
+        self._replace_items((key,), ())
+        return key, value
 
     def setdefault(self, key, default=None):
         """
@@ -317,23 +331,132 @@ class IntervalDict(MutableMapping):
         else:
             return dict(self._storage)
 
+    def _bounds(self):
+        """Return an upper-bound index, None if monotone, or False for custom keys."""
+        # The grouped key order is by lower bound. Upper bounds need not be
+        # monotone, because groups can contain separated atomic intervals.
+        cache = getattr(self._storage, "_portion_bounds", None)
+        if cache is None or cache[0] != len(self._storage):
+            previous = None
+            monotone = True
+            for key in self._storage:
+                if type(key) is not Interval:
+                    cache = (len(self._storage), False)
+                    break
+                if previous is not None and previous.upper > key.upper:
+                    monotone = False
+                previous = key
+            else:
+                cache = (
+                    len(self._storage),
+                    None if monotone else SortedList(self._storage, key=_upper),
+                )
+            self._storage._portion_bounds = cache
+        return cache[1]
+
+    def _replace_items(self, removed, added):
+        # Store the metadata on shared storage so shallow copies see changes.
+        # SortedDict views can also delete keys. Check the size before editing.
+        storage = self._storage
+        cache = getattr(storage, "_portion_bounds", None)
+        valid = cache is not None and cache[0] == len(storage) and cache[1] is not False
+        upper_index = cache[1] if valid else None
+        storage._portion_bounds = None
+        for key in removed:
+            storage.pop(key)
+            if valid and upper_index is not None:
+                upper_index.remove(key)
+        for key, value in added:
+            existed = valid and upper_index is not None and key in storage
+            storage[key] = value
+            if not valid:
+                continue
+            if type(key) is not Interval:
+                valid = False
+            elif upper_index is not None:
+                if not existed:
+                    upper_index.add(key)
+            else:
+                pos = storage.index(key)
+                if (pos > 0 and storage.peekitem(pos - 1)[0].upper > key.upper) or (
+                    pos + 1 < len(storage)
+                    and key.upper > storage.peekitem(pos + 1)[0].upper
+                ):
+                    valid = False
+        if valid:
+            storage._portion_bounds = (len(storage), upper_index)
+
+    def _query_items(self, key):
+        interval = isinstance(key, Interval)
+        lower = key.lower if interval else key
+        upper = key.upper if interval else key
+        storage = self._storage
+        checked = 0
+        if (
+            len(storage) >= 32
+            and self._klass is Interval
+            and (not interval or type(key) is Interval)
+        ):
+            if not interval:
+                # A scalar lookup may find a distant fragment in one of the
+                # first groups. Avoid building a cold index for these hits.
+                cache = getattr(storage, "_portion_bounds", None)
+                limit = 8 if cache is None or cache[0] != len(storage) else 1
+                for i, value in islice(storage.items(), limit):
+                    if upper < i.lower:
+                        return
+                    checked += 1
+                    yield i, value
+            # A short prefix scan is cheaper than planning a range lookup.
+            stop = (
+                storage.bisect_key_right((upper, True))
+                if not upper < storage.peekitem(15)[0].lower
+                else 0
+            )
+            upper_index = self._bounds() if stop else False
+            if upper_index is None:
+                # For monotone upper bounds, use both endpoints to select one
+                # contiguous slice. No duplicate index is needed.
+                start = max(
+                    checked, bisect_left(storage.keys(), lower, hi=stop, key=_upper)
+                )
+                for i in storage.islice(start, stop):
+                    yield i, storage[i]
+                return
+            if upper_index is not False:
+                start = upper_index.bisect_key_left(lower)
+                # Sorting the candidates back into the original order costs
+                # more than a simple scan. Use this path only for a much
+                # shorter suffix. A scalar scan can also return early, so
+                # only use a small suffix for scalar lookups.
+                count = len(storage) - start
+                if 4 * count < stop and (interval or count <= 8):
+                    # Preserve original lower-bound order, including ties.
+                    candidates = (
+                        (storage.index(i), i)
+                        for i in upper_index.islice(start)
+                        if not upper < i.lower
+                    )
+                    for pos, i in sorted(candidates):
+                        if pos >= checked:
+                            yield i, storage[i]
+                    return
+        # Small, customized, or lower-end queries need only the original scan.
+        for i, value in islice(storage.items(), checked, None):
+            if upper < i.lower:
+                break
+            yield i, value
+
     def __getitem__(self, key):
         if isinstance(key, Interval):
             items = []
-            for i, v in self._storage.items():
-                # Early out
-                if key.upper < i.lower:
-                    break
-
+            for i, v in self._query_items(key):
                 intersection = key & i
                 if not intersection.empty:
                     items.append((intersection, v))
             return self.__class__._from_items(items)
         else:
-            for i, v in self._storage.items():
-                # Early out
-                if key < i.lower:
-                    break
+            for i, v in self._query_items(key):
                 if key in i:
                     return v
             raise KeyError(key)
@@ -367,12 +490,7 @@ class IntervalDict(MutableMapping):
         if not found:
             added_items.append((interval, value))
 
-        # Update storage accordingly
-        for k in removed_keys:
-            self._storage.pop(k)
-
-        for k, v in added_items:
-            self._storage[k] = v
+        self._replace_items(removed_keys, added_items)
 
     def __delitem__(self, key):
         if isinstance(key, Interval):
@@ -402,12 +520,7 @@ class IntervalDict(MutableMapping):
         if not found and not isinstance(key, Interval):
             raise KeyError(key)
 
-        # Update storage accordingly
-        for k in removed_keys:
-            self._storage.pop(k)
-
-        for k, value in added_items:
-            self._storage[k] = value
+        self._replace_items(removed_keys, added_items)
 
     def __or__(self, other):
         d = self.copy()
