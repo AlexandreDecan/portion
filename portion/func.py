@@ -93,8 +93,12 @@ def iterate(interval, step, *, base=None, reverse=False):
     By default, the identity function is used. If reverse=True, then the upper bound
     will be passed instead of the lower one.
 
+    The step must lead to strictly increasing values (strictly decreasing values if
+    reverse=True). This is checked once, on the first value of the iteration, and a
+    ValueError is raised if it is not the case.
+
     :param interval: an interval.
-    :param step: step between values, or a callable that returns the next value.
+    :param step: step between values, or a (pure) callable that returns the next value.
     :param base: a (pure) callable that accepts a bound and returns an initial value.
     :param reverse: set to True for descending order.
     :return: a lazy iterator.
@@ -131,6 +135,12 @@ def iterate(interval, step, *, base=None, reverse=False):
     value = base(interval.lower if not reverse else interval.upper)
     if (value == -inf and not reverse) or (value == inf and reverse):
         raise ValueError("Cannot start iteration with infinity.")
+
+    next_value = step(value)
+    if not (next_value < value if reverse else next_value > value):
+        raise ValueError(
+            f"Step must produce {'decreasing' if reverse else 'increasing'} values."
+        )
 
     for i in interval if not reverse else reversed(interval):
         value = base(i.lower if not reverse else i.upper)

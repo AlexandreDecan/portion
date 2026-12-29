@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import pytest
 
 import portion as P
@@ -69,6 +71,29 @@ class TestIterate:
         assert list(
             P.iterate(P.closed(0, 2) | P.closed(4, 5), step=-1, reverse=True)
         ) == [5, 4, 2, 1, 0]
+
+    @pytest.mark.parametrize("step", [0, -1, lambda x: x, lambda x: x - 1])
+    @pytest.mark.parametrize(
+        "interval", [P.closed(0, 2), P.open(0, 2), P.closedopen(0, P.inf)]
+    )
+    def test_with_non_increasing_step(self, interval, step):
+        with pytest.raises(ValueError, match="increasing"):
+            next(P.iterate(interval, step=step))
+
+    @pytest.mark.parametrize("step", [0, 1, lambda x: x, lambda x: x + 1])
+    @pytest.mark.parametrize(
+        "interval", [P.closed(0, 2), P.open(0, 2), P.openclosed(-P.inf, 2)]
+    )
+    def test_reversed_iteration_with_non_decreasing_step(self, interval, step):
+        with pytest.raises(ValueError, match="decreasing"):
+            next(P.iterate(interval, step=step, reverse=True))
+
+    def test_with_non_increasing_timedelta(self):
+        interval = P.closed(date(2020, 1, 1), date(2020, 1, 3))
+        assert len(list(P.iterate(interval, step=timedelta(days=1)))) == 3
+        for days in (0, -1):
+            with pytest.raises(ValueError, match="increasing"):
+                next(P.iterate(interval, step=timedelta(days=days)))
 
     def test_reversed_iteration_with_open_intervals(self):
         with pytest.raises(ValueError):

@@ -554,6 +554,7 @@ Finally, iteration can be performed in reverse order by specifying `reverse=True
 
 Again, this library does not make any assumption about the objects being used in an interval, as long as they are comparable. However, it is not always possible to provide a meaningful value for `step` (e.g., what would be the step between two consecutive characters?). In these cases, a callable can be passed instead of a value.
 This callable will be called with the current value, and is expected to return the next possible value.
+It should be side-effect-free, since it can be called more than once with the same value.
 
 ```python
 >>> list(P.iterate(P.closed('a', 'd'), step=lambda d: chr(ord(d) + 1)))

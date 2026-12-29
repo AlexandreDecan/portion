@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+ - `iterate` raises a `ValueError` instead of looping forever when `step` does not lead to increasing values (or decreasing values with `reverse=True`). This is checked once, on the first value (see [#116](https://github.com/AlexandreDecan/portion/issues/116)).
+
+
+
 ## 2.6.4 (2026-12-10)
 
 ### Fixed
